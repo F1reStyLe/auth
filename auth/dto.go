@@ -69,17 +69,6 @@ type UpdateUserStatusRequest struct {
 	Status AccountStatus `json:"status"`
 }
 
-type OAuthStartResponse struct {
-	Provider         OAuthProvider `json:"provider"`
-	AuthorizationURL string        `json:"authorization_url"`
-	State            string        `json:"state"`
-}
-
-type OAuthCallbackResponse struct {
-	User   *UserProfileResponse `json:"user"`
-	Tokens *TokenResponse       `json:"tokens"`
-}
-
 type UserProfileResponse struct {
 	ID              int64         `json:"id"`
 	Username        string        `json:"username"`

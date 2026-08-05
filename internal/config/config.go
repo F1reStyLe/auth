@@ -8,30 +8,25 @@ import (
 )
 
 type Config struct {
-	HTTPPort           string
-	AppEnv             string
-	DatabaseURL        string
-	JWTSecret          string
-	AppBaseURL         string
-	SMTPHost           string
-	SMTPPort           string
-	SMTPUsername       string
-	SMTPPassword       string
-	SMTPFromEmail      string
-	SMTPFromName       string
-	TokenExpiration    time.Duration
-	RefreshTokenTTL    time.Duration
-	VerifyTokenTTL     time.Duration
-	ResetTokenTTL      time.Duration
-	ReadTimeout        time.Duration
-	WriteTimeout       time.Duration
-	IdleTimeout        time.Duration
-	GoogleClientID     string
-	GoogleClientSecret string
-	GitHubClientID     string
-	GitHubClientSecret string
-	VKClientID         string
-	VKClientSecret     string
+	HTTPPort        string
+	AppEnv          string
+	DatabaseURL     string
+	JWTSecret       string
+	AppBaseURL      string
+	CORSOrigins     []string
+	SMTPHost        string
+	SMTPPort        string
+	SMTPUsername    string
+	SMTPPassword    string
+	SMTPFromEmail   string
+	SMTPFromName    string
+	TokenExpiration time.Duration
+	RefreshTokenTTL time.Duration
+	VerifyTokenTTL  time.Duration
+	ResetTokenTTL   time.Duration
+	ReadTimeout     time.Duration
+	WriteTimeout    time.Duration
+	IdleTimeout     time.Duration
 }
 
 func MustLoad() *Config {
@@ -40,6 +35,7 @@ func MustLoad() *Config {
 	databaseURL := os.Getenv("DATABASE_URL")
 	jwtSecret := os.Getenv("JWT_SECRET")
 	appBaseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("APP_BASE_URL")), "/")
+	corsOrigins := parseCSVEnv(os.Getenv("CORS_ALLOWED_ORIGINS"))
 	smtpHost := strings.TrimSpace(os.Getenv("SMTP_HOST"))
 	smtpPort := strings.TrimSpace(os.Getenv("SMTP_PORT"))
 	smtpUsername := strings.TrimSpace(os.Getenv("SMTP_USERNAME"))
@@ -53,12 +49,6 @@ func MustLoad() *Config {
 	readTimeoutENV := strings.TrimSpace(os.Getenv("HTTP_READ_TIMEOUT"))
 	writeTimeoutENV := strings.TrimSpace(os.Getenv("HTTP_WRITE_TIMEOUT"))
 	idleTimeoutENV := strings.TrimSpace(os.Getenv("HTTP_IDLE_TIMEOUT"))
-	googleClientID := strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID"))
-	googleClientSecret := strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_SECRET"))
-	githubClientID := strings.TrimSpace(os.Getenv("GITHUB_CLIENT_ID"))
-	githubClientSecret := strings.TrimSpace(os.Getenv("GITHUB_CLIENT_SECRET"))
-	vkClientID := strings.TrimSpace(os.Getenv("VK_CLIENT_ID"))
-	vkClientSecret := strings.TrimSpace(os.Getenv("VK_CLIENT_SECRET"))
 
 	if port == "" {
 		panic("HTTP_PORT is required")
@@ -77,6 +67,14 @@ func MustLoad() *Config {
 	}
 	if appBaseURL == "" {
 		panic("APP_BASE_URL is required")
+	}
+	if len(corsOrigins) == 0 && mode != "prod" {
+		corsOrigins = []string{
+			"http://localhost:3000",
+			"http://localhost:5173",
+			"http://127.0.0.1:3000",
+			"http://127.0.0.1:5173",
+		}
 	}
 	if smtpConfigured(smtpHost, smtpPort, smtpUsername, smtpPassword, smtpFromEmail) && smtpFromName == "" {
 		smtpFromName = "Auth Service"
@@ -117,31 +115,38 @@ func MustLoad() *Config {
 	}
 
 	return &Config{
-		HTTPPort:           port,
-		AppEnv:             mode,
-		DatabaseURL:        databaseURL,
-		JWTSecret:          jwtSecret,
-		AppBaseURL:         appBaseURL,
-		SMTPHost:           smtpHost,
-		SMTPPort:           smtpPort,
-		SMTPUsername:       smtpUsername,
-		SMTPPassword:       smtpPassword,
-		SMTPFromEmail:      smtpFromEmail,
-		SMTPFromName:       smtpFromName,
-		TokenExpiration:    tokenExpiration,
-		RefreshTokenTTL:    refreshTokenTTL,
-		VerifyTokenTTL:     verifyTokenTTL,
-		ResetTokenTTL:      resetTokenTTL,
-		ReadTimeout:        readTimeout,
-		WriteTimeout:       writeTimeout,
-		IdleTimeout:        idleTimeout,
-		GoogleClientID:     googleClientID,
-		GoogleClientSecret: googleClientSecret,
-		GitHubClientID:     githubClientID,
-		GitHubClientSecret: githubClientSecret,
-		VKClientID:         vkClientID,
-		VKClientSecret:     vkClientSecret,
+		HTTPPort:        port,
+		AppEnv:          mode,
+		DatabaseURL:     databaseURL,
+		JWTSecret:       jwtSecret,
+		AppBaseURL:      appBaseURL,
+		CORSOrigins:     corsOrigins,
+		SMTPHost:        smtpHost,
+		SMTPPort:        smtpPort,
+		SMTPUsername:    smtpUsername,
+		SMTPPassword:    smtpPassword,
+		SMTPFromEmail:   smtpFromEmail,
+		SMTPFromName:    smtpFromName,
+		TokenExpiration: tokenExpiration,
+		RefreshTokenTTL: refreshTokenTTL,
+		VerifyTokenTTL:  verifyTokenTTL,
+		ResetTokenTTL:   resetTokenTTL,
+		ReadTimeout:     readTimeout,
+		WriteTimeout:    writeTimeout,
+		IdleTimeout:     idleTimeout,
 	}
+}
+
+func parseCSVEnv(value string) []string {
+	parts := strings.Split(value, ",")
+	items := make([]string, 0, len(parts))
+	for _, part := range parts {
+		item := strings.TrimRight(strings.TrimSpace(part), "/")
+		if item != "" {
+			items = append(items, item)
+		}
+	}
+	return items
 }
 
 func parseDurationWithDefault(value string, fallback time.Duration) (time.Duration, error) {

@@ -58,32 +58,6 @@ type OneTimeToken struct {
 	CreatedAt  time.Time
 }
 
-type OAuthProvider string
-
-const (
-	OAuthProviderGoogle OAuthProvider = "google"
-	OAuthProviderGitHub OAuthProvider = "github"
-	OAuthProviderVK     OAuthProvider = "vk"
-)
-
-type OAuthIdentity struct {
-	Provider       OAuthProvider
-	ProviderUserID string
-	Email          string
-	Username       string
-	FullName       string
-	AvatarURL      string
-	EmailVerified  bool
-}
-
-type OAuthAccount struct {
-	ID             int64
-	UserID         int64
-	Provider       OAuthProvider
-	ProviderUserID string
-	CreatedAt      time.Time
-}
-
 type AuditAction string
 
 const (
@@ -94,7 +68,6 @@ const (
 	AuditActionAccountDeactivated   AuditAction = "account_deactivated"
 	AuditActionAccountStatusChanged AuditAction = "account_status_changed"
 	AuditActionRoleChanged          AuditAction = "role_changed"
-	AuditActionOAuthLogin           AuditAction = "oauth_login"
 )
 
 type AuditLog struct {

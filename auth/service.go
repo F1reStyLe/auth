@@ -2,11 +2,9 @@ package auth
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
@@ -32,9 +30,7 @@ type Service struct {
 	refreshTokenTTL time.Duration
 	verifyTokenTTL  time.Duration
 	resetTokenTTL   time.Duration
-	stateSecret     []byte
 	appBaseURL      string
-	oauthProviders  map[OAuthProvider]OAuthProviderClient
 }
 
 func NewService(
@@ -45,9 +41,7 @@ func NewService(
 	refreshTokenTTL time.Duration,
 	verifyTokenTTL time.Duration,
 	resetTokenTTL time.Duration,
-	stateSecret string,
 	appBaseURL string,
-	oauthProviders map[OAuthProvider]OAuthProviderClient,
 ) *Service {
 	if notifier == nil {
 		notifier = noopNotifier{}
@@ -61,9 +55,7 @@ func NewService(
 		refreshTokenTTL: refreshTokenTTL,
 		verifyTokenTTL:  verifyTokenTTL,
 		resetTokenTTL:   resetTokenTTL,
-		stateSecret:     []byte(stateSecret),
 		appBaseURL:      strings.TrimRight(strings.TrimSpace(appBaseURL), "/"),
-		oauthProviders:  oauthProviders,
 	}
 }
 
@@ -158,7 +150,18 @@ func getUser(s *Service, ctx context.Context, req LoginRequest) (*User, error) {
 }
 
 func (s *Service) Login(ctx context.Context, req LoginRequest) (*TokenResponse, error) {
+	req.Email = normalizeEmail(req.Email)
+	req.Username = strings.TrimSpace(req.Username)
 	req.Password = strings.TrimSpace(req.Password)
+
+	if req.Email == "" && req.Username == "" {
+		return nil, fmt.Errorf("%w: email or username is required", ErrInvalidInput)
+	}
+	if req.Email != "" {
+		if err := validateEmail(req.Email); err != nil {
+			return nil, err
+		}
+	}
 	if req.Password == "" {
 		return nil, fmt.Errorf("%w: password is required", ErrInvalidInput)
 	}
@@ -170,11 +173,11 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (*TokenResponse, 
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)); err != nil {
 		return nil, ErrInvalidCredentials
 	}
-	if err := ensureUserAvailable(user); err != nil {
-		return nil, err
-	}
 	if user.EmailVerifiedAt == nil {
 		return nil, ErrEmailNotVerified
+	}
+	if err := ensureUserAvailable(user); err != nil {
+		return nil, err
 	}
 
 	resp, err := s.issueSession(ctx, user.ID)
@@ -431,146 +434,6 @@ func (s *Service) UpdateUserStatus(ctx context.Context, actorID, targetUserID in
 	})
 }
 
-func (s *Service) OAuthStart(ctx context.Context, provider OAuthProvider) (*OAuthStartResponse, error) {
-	client, ok := s.oauthProviders[provider]
-	if !ok || client == nil {
-		return nil, ErrOAuthNotConfigured
-	}
-	state, err := s.signOAuthState(provider)
-	if err != nil {
-		return nil, err
-	}
-	return &OAuthStartResponse{
-		Provider:         provider,
-		AuthorizationURL: client.AuthCodeURL(state),
-		State:            state,
-	}, nil
-}
-
-func (s *Service) OAuthCallback(ctx context.Context, provider OAuthProvider, code, state string) (*OAuthCallbackResponse, error) {
-	client, ok := s.oauthProviders[provider]
-	if !ok || client == nil {
-		return nil, ErrOAuthNotConfigured
-	}
-	if err := s.verifyOAuthState(provider, state); err != nil {
-		return nil, err
-	}
-	identity, err := client.Exchange(ctx, strings.TrimSpace(code))
-	if err != nil {
-		return nil, err
-	}
-	user, err := s.resolveOAuthUser(ctx, identity)
-	if err != nil {
-		return nil, err
-	}
-	if err := ensureUserAvailable(user); err != nil {
-		return nil, err
-	}
-
-	resp, err := s.issueSession(ctx, user.ID)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.repo.CreateAuditLog(ctx, CreateAuditLogParams{
-		UserID:  &user.ID,
-		Action:  AuditActionOAuthLogin,
-		Details: map[string]any{"provider": provider},
-	}); err != nil {
-		return nil, err
-	}
-	userResp, err := s.userResponse(ctx, user.ID)
-	if err != nil {
-		return nil, err
-	}
-	return &OAuthCallbackResponse{
-		User:   userResp,
-		Tokens: resp,
-	}, nil
-}
-
-func (s *Service) resolveOAuthUser(ctx context.Context, identity *OAuthIdentity) (*User, error) {
-	if account, err := s.repo.GetOAuthAccount(ctx, identity.Provider, identity.ProviderUserID); err == nil {
-		user, err := s.repo.GetUserByID(ctx, account.UserID)
-		if err != nil {
-			return nil, err
-		}
-		_, _ = s.repo.UpsertUserProfile(ctx, UserProfile{
-			UserID:    user.ID,
-			FullName:  identity.FullName,
-			AvatarURL: identity.AvatarURL,
-			Timezone:  "UTC",
-		})
-		return user, nil
-	}
-
-	var user *User
-	var err error
-	if identity.Email != "" {
-		user, err = s.repo.GetUserByEmail(ctx, identity.Email)
-		if err != nil && !errorsIsCredentialLookup(err) {
-			return nil, err
-		}
-	}
-
-	if user == nil {
-		now := time.Now().UTC()
-		emailVerifiedAt := (*time.Time)(nil)
-		if identity.EmailVerified {
-			emailVerifiedAt = &now
-		}
-		user, err = s.repo.CreateUser(ctx, CreateUserParams{
-			Email:           identity.Email,
-			Username:        s.uniqueUsername(ctx, identity),
-			PasswordHash:    "",
-			EmailVerifiedAt: emailVerifiedAt,
-			Role:            RoleUser,
-			AccountStatus:   AccountStatusActive,
-		})
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	if _, err := s.repo.CreateOAuthAccount(ctx, CreateOAuthAccountParams{
-		UserID:         user.ID,
-		Provider:       identity.Provider,
-		ProviderUserID: identity.ProviderUserID,
-	}); err != nil {
-		return nil, err
-	}
-
-	_, err = s.repo.UpsertUserProfile(ctx, UserProfile{
-		UserID:    user.ID,
-		FullName:  identity.FullName,
-		AvatarURL: identity.AvatarURL,
-		Timezone:  "UTC",
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	return s.repo.GetUserByID(ctx, user.ID)
-}
-
-func (s *Service) uniqueUsername(ctx context.Context, identity *OAuthIdentity) string {
-	base := strings.TrimSpace(identity.Username)
-	if base == "" {
-		base = usernameFromEmail(identity.Email)
-	}
-	if base == "" {
-		base = fmt.Sprintf("%s_user", identity.Provider)
-	}
-	candidate := base
-	for i := 0; i < 5; i++ {
-		_, err := s.repo.GetUserByUsername(ctx, candidate)
-		if errorsIsCredentialLookup(err) {
-			return candidate
-		}
-		candidate = fmt.Sprintf("%s_%d", base, time.Now().Unix())
-	}
-	return candidate
-}
-
 func (s *Service) userResponse(ctx context.Context, userID int64) (*UserProfileResponse, error) {
 	user, err := s.repo.GetUserByID(ctx, userID)
 	if err != nil {
@@ -657,53 +520,6 @@ func (s *Service) consumeOneTimeToken(ctx context.Context, rawToken, purpose str
 		return nil, err
 	}
 	return token, nil
-}
-
-type oauthStatePayload struct {
-	Provider OAuthProvider `json:"provider"`
-	Expires  int64         `json:"exp"`
-}
-
-func (s *Service) signOAuthState(provider OAuthProvider) (string, error) {
-	payload := oauthStatePayload{
-		Provider: provider,
-		Expires:  time.Now().UTC().Add(10 * time.Minute).Unix(),
-	}
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return "", fmt.Errorf("marshal oauth state: %w", err)
-	}
-	bodyPart := base64.RawURLEncoding.EncodeToString(body)
-	mac := hmac.New(sha256.New, s.stateSecret)
-	_, _ = mac.Write([]byte(bodyPart))
-	signature := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-	return bodyPart + "." + signature, nil
-}
-
-func (s *Service) verifyOAuthState(provider OAuthProvider, state string) error {
-	bodyPart, sigPart, ok := strings.Cut(strings.TrimSpace(state), ".")
-	if !ok {
-		return ErrInvalidOAuthState
-	}
-	mac := hmac.New(sha256.New, s.stateSecret)
-	_, _ = mac.Write([]byte(bodyPart))
-	expected := mac.Sum(nil)
-	given, err := base64.RawURLEncoding.DecodeString(sigPart)
-	if err != nil || !hmac.Equal(expected, given) {
-		return ErrInvalidOAuthState
-	}
-	body, err := base64.RawURLEncoding.DecodeString(bodyPart)
-	if err != nil {
-		return ErrInvalidOAuthState
-	}
-	var payload oauthStatePayload
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return ErrInvalidOAuthState
-	}
-	if payload.Provider != provider || time.Now().UTC().Unix() > payload.Expires {
-		return ErrInvalidOAuthState
-	}
-	return nil
 }
 
 func ensureUserAvailable(user *User) error {

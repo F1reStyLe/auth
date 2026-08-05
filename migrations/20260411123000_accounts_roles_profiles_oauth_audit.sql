@@ -37,17 +37,6 @@ INSERT INTO user_profiles (user_id)
 SELECT id FROM users
 ON CONFLICT (user_id) DO NOTHING;
 
-CREATE TABLE oauth_accounts (
-    id BIGSERIAL PRIMARY KEY,
-    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    provider TEXT NOT NULL,
-    provider_user_id TEXT NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE (provider, provider_user_id)
-);
-
-CREATE INDEX idx_oauth_accounts_user_id ON oauth_accounts(user_id);
-
 CREATE TABLE audit_logs (
     id BIGSERIAL PRIMARY KEY,
     user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
@@ -62,7 +51,6 @@ CREATE INDEX idx_audit_logs_action ON audit_logs(action);
 
 -- +goose Down
 DROP TABLE audit_logs;
-DROP TABLE oauth_accounts;
 DROP TABLE user_profiles;
 ALTER TABLE users
 DROP COLUMN role_id;

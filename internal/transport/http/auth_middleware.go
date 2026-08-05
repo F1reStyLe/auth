@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -26,23 +27,23 @@ func AuthMiddleware(parser tokenClaimsParser, users userRepository) func(http.Ha
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			tokenString := bearerToken(r.Header.Get("Authorization"))
 			if tokenString == "" {
-				http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+				writeError(w, http.StatusUnauthorized, "unauthorized", "Please sign in to continue.")
 				return
 			}
 
 			claims, err := parser.Parse(tokenString)
 			if err != nil {
-				http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+				writeError(w, http.StatusUnauthorized, "invalid_token", "Token is invalid or expired.")
 				return
 			}
 
 			user, err := users.GetUserByID(r.Context(), claims.UserID)
 			if err != nil {
-				http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+				writeError(w, http.StatusUnauthorized, "unauthorized", "Please sign in to continue.")
 				return
 			}
 			if user.AccountStatus != auth.AccountStatusActive {
-				http.Error(w, `{"error":"forbidden"}`, http.StatusForbidden)
+				writeError(w, http.StatusForbidden, "forbidden", "Your account is not active.")
 				return
 			}
 
@@ -61,11 +62,11 @@ func RequireRoles(roles ...auth.Role) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			user := CurrentUser(r.Context())
 			if user == nil {
-				http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+				writeError(w, http.StatusUnauthorized, "unauthorized", "Please sign in to continue.")
 				return
 			}
 			if _, ok := allowed[user.Role]; !ok {
-				http.Error(w, `{"error":"forbidden"}`, http.StatusForbidden)
+				writeError(w, http.StatusForbidden, "forbidden", "You do not have permission to perform this action.")
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -84,4 +85,15 @@ func bearerToken(header string) string {
 		return ""
 	}
 	return strings.TrimSpace(strings.TrimPrefix(header, prefix))
+}
+
+type errorResponse struct {
+	Error string `json:"error"`
+	Code  string `json:"code"`
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(errorResponse{Error: message, Code: code})
 }
