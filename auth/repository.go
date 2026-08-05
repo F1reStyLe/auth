@@ -15,8 +15,6 @@ import (
 const (
 	tokenPurposeVerifyEmail   = "verify_email"
 	tokenPurposeResetPassword = "reset_password"
-	tokenPurposeOAuthGoogle   = "oauth_google"
-	tokenPurposeOAuthGitHub   = "oauth_github"
 )
 
 type CreateUserParams struct {
@@ -39,12 +37,6 @@ type CreateOneTimeTokenParams struct {
 	Purpose   string
 	TokenHash string
 	ExpiresAt time.Time
-}
-
-type CreateOAuthAccountParams struct {
-	UserID         int64
-	Provider       OAuthProvider
-	ProviderUserID string
 }
 
 type CreateAuditLogParams struct {
@@ -72,8 +64,6 @@ type Repository interface {
 	ReplaceOneTimeToken(ctx context.Context, params CreateOneTimeTokenParams) (*OneTimeToken, error)
 	MarkUserEmailVerified(ctx context.Context, userID int64, verifiedAt time.Time) error
 	UpdatePasswordHash(ctx context.Context, userID int64, passwordHash string) error
-	GetOAuthAccount(ctx context.Context, provider OAuthProvider, providerUserID string) (*OAuthAccount, error)
-	CreateOAuthAccount(ctx context.Context, params CreateOAuthAccountParams) (*OAuthAccount, error)
 	UpdateUserRole(ctx context.Context, userID int64, role Role) error
 	UpdateAccountStatus(ctx context.Context, userID int64, status AccountStatus) error
 	CreateAuditLog(ctx context.Context, params CreateAuditLogParams) error
@@ -457,41 +447,6 @@ func (r *PostgresRepository) UpdatePasswordHash(ctx context.Context, userID int6
 		return fmt.Errorf("update password hash: %w", err)
 	}
 	return nil
-}
-
-func (r *PostgresRepository) GetOAuthAccount(ctx context.Context, provider OAuthProvider, providerUserID string) (*OAuthAccount, error) {
-	account := &OAuthAccount{}
-	const query = `
-		SELECT id, user_id, provider, provider_user_id, created_at
-		FROM oauth_accounts
-		WHERE provider = $1 AND provider_user_id = $2;
-	`
-	err := r.db.QueryRowContext(ctx, query, provider, providerUserID).Scan(
-		&account.ID, &account.UserID, &account.Provider, &account.ProviderUserID, &account.CreatedAt,
-	)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrUnauthorized
-		}
-		return nil, fmt.Errorf("get oauth account: %w", err)
-	}
-	return account, nil
-}
-
-func (r *PostgresRepository) CreateOAuthAccount(ctx context.Context, params CreateOAuthAccountParams) (*OAuthAccount, error) {
-	account := &OAuthAccount{}
-	const query = `
-		INSERT INTO oauth_accounts (user_id, provider, provider_user_id)
-		VALUES ($1, $2, $3)
-		RETURNING id, user_id, provider, provider_user_id, created_at;
-	`
-	err := r.db.QueryRowContext(ctx, query, params.UserID, params.Provider, params.ProviderUserID).Scan(
-		&account.ID, &account.UserID, &account.Provider, &account.ProviderUserID, &account.CreatedAt,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("create oauth account: %w", err)
-	}
-	return account, nil
 }
 
 func (r *PostgresRepository) UpdateUserRole(ctx context.Context, userID int64, role Role) error {

@@ -1,9 +1,44 @@
 # Environment variables (sensitive data)
 .env
+.env.*
+!.env.example
 
-# Common IDEs
+# Local notes and assistant scratch files
+memory.md
+.agents/
+
+# Common IDEs/editors
 .idea/
 .vscode/
 *.swp
+*.swo
+*~
 
-memory.md
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Go build/test output
+bin/
+tmp/
+dist/
+build/
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.*
+
+# Debug artifacts
+__debug_bin*
+debug
+debug.test
+
+# Logs
+*.log
+
+# Docker/local runtime artifacts
+*.pid

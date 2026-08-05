@@ -29,8 +29,6 @@ type repositoryMock struct {
 	replaceOneTimeTokenFn   func(context.Context, CreateOneTimeTokenParams) (*OneTimeToken, error)
 	markEmailVerifiedFn     func(context.Context, int64, time.Time) error
 	updatePasswordHashFn    func(context.Context, int64, string) error
-	getOAuthAccountFn       func(context.Context, OAuthProvider, string) (*OAuthAccount, error)
-	createOAuthAccountFn    func(context.Context, CreateOAuthAccountParams) (*OAuthAccount, error)
 	updateUserRoleFn        func(context.Context, int64, Role) error
 	updateAccountStatusFn   func(context.Context, int64, AccountStatus) error
 	createAuditLogFn        func(context.Context, CreateAuditLogParams) error
@@ -155,20 +153,6 @@ func (m *repositoryMock) UpdatePasswordHash(ctx context.Context, userID int64, p
 	return m.updatePasswordHashFn(ctx, userID, passwordHash)
 }
 
-func (m *repositoryMock) GetOAuthAccount(ctx context.Context, provider OAuthProvider, providerUserID string) (*OAuthAccount, error) {
-	if m.getOAuthAccountFn == nil {
-		return nil, ErrUnauthorized
-	}
-	return m.getOAuthAccountFn(ctx, provider, providerUserID)
-}
-
-func (m *repositoryMock) CreateOAuthAccount(ctx context.Context, params CreateOAuthAccountParams) (*OAuthAccount, error) {
-	if m.createOAuthAccountFn == nil {
-		return nil, nil
-	}
-	return m.createOAuthAccountFn(ctx, params)
-}
-
 func (m *repositoryMock) UpdateUserRole(ctx context.Context, userID int64, role Role) error {
 	if m.updateUserRoleFn == nil {
 		return nil
@@ -217,19 +201,6 @@ func (m notifierMock) SendPasswordReset(ctx context.Context, email, url string, 
 	return m.sendPasswordResetFn(ctx, email, url, expiresAt)
 }
 
-type oauthProviderMock struct {
-	authCodeURLFn func(state string) string
-	exchangeFn    func(context.Context, string) (*OAuthIdentity, error)
-}
-
-func (m oauthProviderMock) AuthCodeURL(state string) string {
-	return m.authCodeURLFn(state)
-}
-
-func (m oauthProviderMock) Exchange(ctx context.Context, code string) (*OAuthIdentity, error) {
-	return m.exchangeFn(ctx, code)
-}
-
 func TestServiceLoginRequiresVerifiedEmail(t *testing.T) {
 	t.Parallel()
 
@@ -255,9 +226,7 @@ func TestServiceLoginRequiresVerifiedEmail(t *testing.T) {
 		24*time.Hour,
 		24*time.Hour,
 		time.Hour,
-		"test-secret",
 		"https://app.example.com",
-		nil,
 	)
 
 	_, err = svc.Login(context.Background(), LoginRequest{
@@ -266,6 +235,63 @@ func TestServiceLoginRequiresVerifiedEmail(t *testing.T) {
 	})
 	if !errors.Is(err, ErrEmailNotVerified) {
 		t.Fatalf("Login error = %v, want %v", err, ErrEmailNotVerified)
+	}
+}
+
+func TestServiceLoginRequiresIdentifier(t *testing.T) {
+	t.Parallel()
+
+	svc := NewService(
+		&repositoryMock{
+			getUserByEmailFn: func(context.Context, string) (*User, error) {
+				return nil, errors.New("email lookup should not be called")
+			},
+			getUserByUsernameFn: func(context.Context, string) (*User, error) {
+				return nil, errors.New("username lookup should not be called")
+			},
+		},
+		tokenManagerMock{generateFn: func(time.Duration, int64) (string, error) { return "", nil }},
+		nil,
+		15*time.Minute,
+		24*time.Hour,
+		24*time.Hour,
+		time.Hour,
+		"https://app.example.com",
+	)
+
+	_, err := svc.Login(context.Background(), LoginRequest{Password: "secret"})
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("Login error = %v, want %v", err, ErrInvalidInput)
+	}
+	if !strings.Contains(err.Error(), "email or username is required") {
+		t.Fatalf("Login error = %q, want missing identifier message", err.Error())
+	}
+}
+
+func TestServiceLoginRequiresPassword(t *testing.T) {
+	t.Parallel()
+
+	svc := NewService(
+		&repositoryMock{
+			getUserByEmailFn: func(context.Context, string) (*User, error) {
+				return nil, errors.New("email lookup should not be called")
+			},
+		},
+		tokenManagerMock{generateFn: func(time.Duration, int64) (string, error) { return "", nil }},
+		nil,
+		15*time.Minute,
+		24*time.Hour,
+		24*time.Hour,
+		time.Hour,
+		"https://app.example.com",
+	)
+
+	_, err := svc.Login(context.Background(), LoginRequest{Email: "user@example.com"})
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("Login error = %v, want %v", err, ErrInvalidInput)
+	}
+	if !strings.Contains(err.Error(), "password is required") {
+		t.Fatalf("Login error = %q, want missing password message", err.Error())
 	}
 }
 
@@ -296,9 +322,7 @@ func TestServiceLoginBlockedAccount(t *testing.T) {
 		24*time.Hour,
 		24*time.Hour,
 		time.Hour,
-		"test-secret",
 		"https://app.example.com",
-		nil,
 	)
 
 	_, err = svc.Login(context.Background(), LoginRequest{
@@ -367,9 +391,7 @@ func TestServiceRefreshRotatesSession(t *testing.T) {
 		24*time.Hour,
 		24*time.Hour,
 		time.Hour,
-		"test-secret",
 		"https://app.example.com",
-		nil,
 	)
 
 	resp, err := svc.Refresh(context.Background(), RefreshTokenRequest{RefreshToken: oldToken})
@@ -433,9 +455,7 @@ func TestServiceVerifyEmailConsumesTokenAndMarksUser(t *testing.T) {
 		24*time.Hour,
 		24*time.Hour,
 		time.Hour,
-		"test-secret",
 		"https://app.example.com",
-		nil,
 	)
 
 	if err := svc.VerifyEmail(context.Background(), VerifyEmailRequest{Token: rawToken}); err != nil {
@@ -496,9 +516,7 @@ func TestServiceResetPasswordUpdatesHashAndRevokesSessions(t *testing.T) {
 		24*time.Hour,
 		24*time.Hour,
 		time.Hour,
-		"test-secret",
 		"https://app.example.com",
-		nil,
 	)
 
 	if err := svc.ResetPassword(context.Background(), ResetPasswordRequest{
@@ -542,9 +560,7 @@ func TestServiceLogoutRevokesSessionByHashedToken(t *testing.T) {
 		24*time.Hour,
 		24*time.Hour,
 		time.Hour,
-		"test-secret",
 		"https://app.example.com",
-		nil,
 	)
 
 	if err := svc.Logout(context.Background(), LogoutRequest{RefreshToken: rawToken}); err != nil {
@@ -565,9 +581,7 @@ func TestServiceRequestPasswordResetUnknownEmailIsAccepted(t *testing.T) {
 		24*time.Hour,
 		24*time.Hour,
 		time.Hour,
-		"test-secret",
 		"https://app.example.com",
-		nil,
 	)
 
 	resp, err := svc.RequestPasswordReset(context.Background(), RequestPasswordResetRequest{Email: "missing@example.com"})
@@ -600,9 +614,7 @@ func TestGetUserPrefersEmailLookup(t *testing.T) {
 		24*time.Hour,
 		24*time.Hour,
 		time.Hour,
-		"test-secret",
 		"https://app.example.com",
-		nil,
 	)
 
 	user, err := getUser(svc, context.Background(), LoginRequest{
@@ -614,44 +626,6 @@ func TestGetUserPrefersEmailLookup(t *testing.T) {
 	}
 	if user.ID != 1 {
 		t.Fatalf("user.ID = %d, want 1", user.ID)
-	}
-}
-
-func TestServiceOAuthStartBuildsProviderURL(t *testing.T) {
-	t.Parallel()
-
-	svc := NewService(
-		&repositoryMock{},
-		tokenManagerMock{generateFn: func(time.Duration, int64) (string, error) { return "", nil }},
-		nil,
-		15*time.Minute,
-		24*time.Hour,
-		24*time.Hour,
-		time.Hour,
-		"test-secret",
-		"https://app.example.com",
-		map[OAuthProvider]OAuthProviderClient{
-			OAuthProviderGoogle: oauthProviderMock{
-				authCodeURLFn: func(state string) string {
-					if state == "" {
-						t.Fatal("expected non-empty state")
-					}
-					return "https://accounts.example/auth?state=" + state
-				},
-				exchangeFn: func(context.Context, string) (*OAuthIdentity, error) { return nil, nil },
-			},
-		},
-	)
-
-	resp, err := svc.OAuthStart(context.Background(), OAuthProviderGoogle)
-	if err != nil {
-		t.Fatalf("OAuthStart returned error: %v", err)
-	}
-	if resp.Provider != OAuthProviderGoogle {
-		t.Fatalf("provider = %q, want %q", resp.Provider, OAuthProviderGoogle)
-	}
-	if resp.AuthorizationURL == "" || resp.State == "" {
-		t.Fatal("expected authorization url and state to be set")
 	}
 }
 
@@ -698,9 +672,7 @@ func TestServiceRegisterSendsVerificationEmail(t *testing.T) {
 		24*time.Hour,
 		24*time.Hour,
 		time.Hour,
-		"test-secret",
 		"https://app.example.com",
-		nil,
 	)
 
 	resp, err := svc.Register(context.Background(), RegisterRequest{
@@ -753,9 +725,7 @@ func TestServiceRequestPasswordResetSendsResetEmail(t *testing.T) {
 		24*time.Hour,
 		24*time.Hour,
 		time.Hour,
-		"test-secret",
 		"https://app.example.com",
-		nil,
 	)
 
 	resp, err := svc.RequestPasswordReset(context.Background(), RequestPasswordResetRequest{Email: "user@example.com"})

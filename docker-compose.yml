@@ -5,6 +5,8 @@ services:
       dockerfile: dockerfile
     volumes:
       - .:/app
+      - go_mod_cache:/go/pkg/mod
+      - go_build_cache:/root/.cache/go-build
     ports:
       - "${HTTP_PORT}:${HTTP_PORT}"
     environment:
@@ -30,10 +32,59 @@ services:
       postgres:
         condition: service_healthy
 
+  auth-debug:
+    profiles:
+      - debug
+    build:
+      context: .
+      dockerfile: dockerfile
+    volumes:
+      - .:/app
+      - go_mod_cache:/go/pkg/mod
+      - go_build_cache:/root/.cache/go-build
+    ports:
+      - "${HTTP_PORT}:${HTTP_PORT}"
+      - "40000:40000"
+    environment:
+      HTTP_PORT: ${HTTP_PORT}
+      APP_ENV: ${APP_ENV}
+      JWT_SECRET: ${JWT_SECRET}
+      APP_BASE_URL: ${APP_BASE_URL}
+      SMTP_HOST: ${SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT}
+      SMTP_USERNAME: ${SMTP_USERNAME}
+      SMTP_PASSWORD: ${SMTP_PASSWORD}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME}
+      TOKEN_EXP: ${TOKEN_EXP}
+      REFRESH_TOKEN_EXP: ${REFRESH_TOKEN_EXP}
+      VERIFY_TOKEN_EXP: ${VERIFY_TOKEN_EXP}
+      RESET_TOKEN_EXP: ${RESET_TOKEN_EXP}
+      HTTP_READ_TIMEOUT: ${HTTP_READ_TIMEOUT}
+      HTTP_WRITE_TIMEOUT: ${HTTP_WRITE_TIMEOUT}
+      HTTP_IDLE_TIMEOUT: ${HTTP_IDLE_TIMEOUT}
+      DATABASE_URL: ${POSTGRES_SCHEMA}://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_PARAMS}
+    command:
+      - dlv
+      - debug
+      - ./cmd
+      - --headless
+      - --listen=:40000
+      - --api-version=2
+      - --accept-multiclient
+      - --continue
+    cap_add:
+      - SYS_PTRACE
+    security_opt:
+      - seccomp:unconfined
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   postgres:
     image: postgres:17
     ports:
-      - "5432:5432"
+      - "6532:5432"
     environment:
       POSTGRES_DB: ${DB_NAME}
       POSTGRES_USER: ${POSTGRES_USER}
@@ -49,3 +100,5 @@ services:
 
 volumes:
   postgres_data:
+  go_mod_cache:
+  go_build_cache:

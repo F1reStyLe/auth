@@ -55,32 +55,6 @@ func Run(cfg *config.Config, log *slog.Logger) error {
 		}
 		notifier = mailer
 	}
-	oauthProviders := map[auth.OAuthProvider]auth.OAuthProviderClient{}
-	httpClient := &http.Client{Timeout: 10 * time.Second}
-	if cfg.GoogleClientID != "" && cfg.GoogleClientSecret != "" {
-		oauthProviders[auth.OAuthProviderGoogle] = auth.NewGoogleOAuthClient(
-			httpClient,
-			cfg.GoogleClientID,
-			cfg.GoogleClientSecret,
-			cfg.AppBaseURL+"/api/v1/auth/oauth/google/callback",
-		)
-	}
-	if cfg.GitHubClientID != "" && cfg.GitHubClientSecret != "" {
-		oauthProviders[auth.OAuthProviderGitHub] = auth.NewGitHubOAuthClient(
-			httpClient,
-			cfg.GitHubClientID,
-			cfg.GitHubClientSecret,
-			cfg.AppBaseURL+"/api/v1/auth/oauth/github/callback",
-		)
-	}
-	if cfg.VKClientID != "" && cfg.VKClientSecret != "" {
-		oauthProviders[auth.OAuthProviderVK] = auth.NewVKOAuthClient(
-			httpClient,
-			cfg.VKClientID,
-			cfg.VKClientSecret,
-			cfg.AppBaseURL+"/api/v1/auth/oauth/vk/callback",
-		)
-	}
 	service := auth.NewService(
 		repo,
 		jwtManager,
@@ -89,14 +63,12 @@ func Run(cfg *config.Config, log *slog.Logger) error {
 		cfg.RefreshTokenTTL,
 		cfg.VerifyTokenTTL,
 		cfg.ResetTokenTTL,
-		cfg.JWTSecret,
 		cfg.AppBaseURL,
-		oauthProviders,
 	)
 
 	server := &http.Server{
 		Addr:              ":" + cfg.HTTPPort,
-		Handler:           httpserver.NewHandler(log, service, jwtManager, repo),
+		Handler:           httpserver.NewHandler(log, service, jwtManager, repo, cfg.CORSOrigins),
 		ReadTimeout:       cfg.ReadTimeout,
 		WriteTimeout:      cfg.WriteTimeout,
 		IdleTimeout:       cfg.IdleTimeout,

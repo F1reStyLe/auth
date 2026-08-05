@@ -17,5 +17,8 @@ test:
 dcup:
 	docker compose up -d --build
 
+dcupdebug:
+	docker compose --profile debug up auth-debug -d
+
 dcdown:
 	docker compose down -v
