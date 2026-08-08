@@ -55,10 +55,13 @@ const password = ref('')
 const errorMessage = ref('')
 const errors = ref<Record<string, string>>({})
 const providers: OAuthProvider[] = ['google', 'github', 'vk']
+const passwordSchema = import.meta.env.PROD
+  ? z.string().min(12, 'Пароль должен содержать минимум 12 символов.')
+  : z.string().min(1, 'Укажите пароль.')
 
 const schema = z.object({
   identifier: z.string().min(1, 'Укажите email или username.'),
-  password: z.string().min(12, 'Пароль должен содержать минимум 12 символов.'),
+  password: passwordSchema,
 })
 
 async function onSubmit() {

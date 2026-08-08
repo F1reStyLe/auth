@@ -8,7 +8,7 @@
         label="Пароль"
         type="password"
         autocomplete="new-password"
-        hint="Минимум 12 символов, с цифрами и спецсимволами."
+        :hint="passwordHint"
         :error="errors.password"
       />
       <StatusMessage :message="successMessage" tone="success" />
@@ -41,15 +41,22 @@ const password = ref('')
 const errorMessage = ref('')
 const successMessage = ref('')
 const errors = ref<Record<string, string>>({})
+const passwordHint = import.meta.env.PROD
+  ? 'Минимум 12 символов, с заглавной буквой, цифрой и спецсимволом.'
+  : 'В dev достаточно любого непустого пароля.'
+const passwordSchema = import.meta.env.PROD
+  ? z
+      .string()
+      .min(12, 'Пароль должен содержать минимум 12 символов.')
+      .regex(/[A-Z]/, 'Добавьте хотя бы одну заглавную букву.')
+      .regex(/[0-9]/, 'Добавьте хотя бы одну цифру.')
+      .regex(/[^\p{L}\p{N}\s]/u, 'Добавьте хотя бы один спецсимвол.')
+  : z.string().min(1, 'Укажите пароль.')
 
 const schema = z.object({
   username: z.string().min(3, 'Username должен содержать минимум 3 символа.'),
   email: z.string().email('Введите корректный email.'),
-  password: z
-    .string()
-    .min(12, 'Пароль должен содержать минимум 12 символов.')
-    .regex(/[A-Z]/, 'Добавьте хотя бы одну заглавную букву.')
-    .regex(/[0-9]/, 'Добавьте хотя бы одну цифру.'),
+  password: passwordSchema,
 })
 
 async function onSubmit() {

@@ -2,7 +2,13 @@
   <AuthShell title="Подтверждение нового пароля" description="Токен для сброса ожидается в query-параметре `token`, но его также можно вставить вручную. Это удобно для тестирования нового сервиса на локальном окружении.">
     <form class="stack" @submit.prevent="onSubmit">
       <FormField v-model="token" label="Reset token" :error="errors.token" />
-      <FormField v-model="newPassword" label="Новый пароль" type="password" :error="errors.newPassword" />
+      <FormField
+        v-model="newPassword"
+        label="Новый пароль"
+        type="password"
+        :hint="passwordHint"
+        :error="errors.newPassword"
+      />
       <StatusMessage :message="successMessage" tone="success" />
       <StatusMessage :message="errorMessage" tone="danger" />
       <button class="primary" type="submit">Обновить пароль</button>
@@ -31,10 +37,21 @@ const newPassword = ref('')
 const successMessage = ref('')
 const errorMessage = ref('')
 const errors = ref<Record<string, string>>({})
+const passwordHint = import.meta.env.PROD
+  ? 'Минимум 12 символов, с заглавной буквой, цифрой и спецсимволом.'
+  : 'В dev достаточно любого непустого пароля.'
+const passwordSchema = import.meta.env.PROD
+  ? z
+      .string()
+      .min(12, 'Новый пароль должен содержать минимум 12 символов.')
+      .regex(/[A-Z]/, 'Добавьте хотя бы одну заглавную букву.')
+      .regex(/[0-9]/, 'Добавьте хотя бы одну цифру.')
+      .regex(/[^\p{L}\p{N}\s]/u, 'Добавьте хотя бы один спецсимвол.')
+  : z.string().min(1, 'Укажите новый пароль.')
 
 const schema = z.object({
   token: z.string().min(1, 'Укажите reset token.'),
-  newPassword: z.string().min(8, 'Новый пароль должен быть длиннее 8 символов.'),
+  newPassword: passwordSchema,
 })
 
 async function onSubmit() {
